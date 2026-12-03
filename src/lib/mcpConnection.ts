@@ -31,6 +31,15 @@ export type McpConnector = {
   enabled: boolean
   /** Allow likely-write tools that user also toggled on */
   allowWrites: boolean
+  /**
+   * Per-user OAuth on a shared mid-tier.
+   * Kingwork injects X-Kingwork-User-Id and shows bind / unbind.
+   * Mid-tier contract (any vendor): Bearer plus
+   * GET /oauth/status, GET /oauth/start, POST /oauth/unbind;
+   * unbound calls return HTTP 403 { error: "user_not_bound", bindUrl, userId }.
+   * Existing Lark gateways that return lark_not_bound are accepted too.
+   */
+  userBinding: boolean
   testedAt: string | null
   tools: McpCachedTool[]
 }
@@ -63,6 +72,7 @@ export function createEmptyConnector(partial?: Partial<McpConnector>): McpConnec
     timeoutSec: 60,
     enabled: false,
     allowWrites: false,
+    userBinding: false,
     testedAt: null,
     tools: [],
     ...partial,
@@ -96,9 +106,11 @@ export function createLarkConnectorTemplate(): McpConnector {
     url: DEFAULT_LARK_MCP_URL,
     authToken: '',
     headers: [{ key: 'Authorization', value: '' }],
+    userBinding: true,
   })
 }
 
+/** Legacy saved connectors had no userBinding flag. Do not branch new UI on this. */
 export function isLarkConnector(c: Pick<McpConnector, 'code' | 'name'>): boolean {
   return c.code === 'lark' || /lark|feishu|飞书/i.test(c.name)
 }
@@ -169,6 +181,10 @@ function normalizeConnector(raw: Partial<McpConnector> & { id?: string }): McpCo
         : 60,
     enabled: Boolean(raw.enabled),
     allowWrites: Boolean(raw.allowWrites),
+    userBinding:
+      typeof raw.userBinding === 'boolean'
+        ? raw.userBinding
+        : isLarkConnector({ code, name: (raw.name || code).trim() }),
     testedAt: typeof raw.testedAt === 'string' ? raw.testedAt : null,
     tools,
   }
@@ -252,7 +268,7 @@ export function isConnectorChatReady(c: McpConnector): boolean {
       (h) => h.key.toLowerCase() === 'authorization' && h.value.trim().length > 0,
     )
   if (!hasAuth) return false
-  if (isLarkConnector(c) && !isErpLoggedIn(loadErpSession())) return false
+  if (c.userBinding && !isErpLoggedIn(loadErpSession())) return false
   return c.tools.some((t) => t.enabled && (!t.likelyWrite || c.allowWrites))
 }
 
@@ -302,9 +318,10 @@ export function connectorToEndpoint(c: McpConnector): McpEndpoint {
   }
 
   const session = loadErpSession()
-  if (isLarkConnector(c)) {
+  if (c.userBinding) {
     if (!isErpLoggedIn(session) || !session) {
-      throw new Error('Lark 连接器需要先登录 ERP（左下角）。中台按用户隔离 Lark 视野。')
+      const label = c.name.trim() || c.code || '该连接器'
+      throw new Error(`${label}按登录用户隔离，请先登录 ERP（左下角）。`)
     }
     headers.push({
       key: KINGWORK_USER_HEADER,

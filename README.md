@@ -89,12 +89,12 @@ Kingwork 个人版同构，无审批流。
 4. 在连接器或用户菜单 **绑定 Lark**（打开 OAuth 弹窗）→ 状态变为「已绑定」  
 5. **测通并启用** → 对话调用 `mcp_lark_…`；未绑定会提示绑定，不会静默失败  
 
-协议要点：每次 MCP 请求自动带 `X-Kingwork-User-Id: <ErpSession.identity.id>`。换账号后视野随用户变；解绑后回到 403 `lark_not_bound`。
+协议要点：连接器勾选「按登录用户绑定」后，每次 MCP 请求自动带 `X-Kingwork-User-Id: <ErpSession.identity.id>`。换账号后视野随用户变。未绑定返回 HTTP 403，`error` 为 `user_not_bound`（现有 Lark 中台的 `lark_not_bound` 同样会弹出绑定）。钉钉、企微等新中台沿用这套 `/oauth/*`，在连接器里勾选即可，不必再改 Kingwork。
 
 开发期 Vite 代理：
 
 - `/kingwork-mcp-proxy` → 转发 MCP initialize / tools/list / tools/call  
-- `/kingwork-lark-oauth-proxy` → 转发中台 `/oauth/status|start|unbind`（携带 Bearer，`start` 用 `redirect:manual` 取 Location 再 `window.open`）
+- `/kingwork-oauth-proxy` → 转发中台 `/oauth/status|start|unbind`（携带 Bearer，`start` 用 `redirect:manual` 取 Location 再 `window.open`）。旧路径 `/kingwork-lark-oauth-proxy` 仍可用。
 
 运维：[OPS.md](../kingwork-lark-mcp/docs/OPS.md)
 

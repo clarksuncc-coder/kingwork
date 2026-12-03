@@ -1,11 +1,7 @@
 import { isErpLoggedIn, loadErpSession } from './erpConnection'
-import {
-  isLarkConnector,
-  loadMcpConnectors,
-  type McpConnector,
-} from './mcpConnection'
+import { loadMcpConnectors, type McpConnector } from './mcpConnection'
 
-export type LarkBindStatus = {
+export type UserBindStatus = {
   bound: boolean
   expired: boolean
   bindUrl?: string
@@ -16,7 +12,7 @@ export type LarkBindStatus = {
 }
 
 /** Strip trailing /mcp → mid-tier origin (scheme+host+port[+path prefix]) */
-export function getLarkMidtierBase(connectorOrUrl: McpConnector | string): string {
+export function getMidtierBase(connectorOrUrl: McpConnector | string): string {
   const url = typeof connectorOrUrl === 'string' ? connectorOrUrl : connectorOrUrl.url
   const trimmed = url.trim().replace(/\/$/, '')
   if (trimmed.endsWith('/mcp')) {
@@ -30,14 +26,42 @@ export function getLarkMidtierBase(connectorOrUrl: McpConnector | string): strin
   }
 }
 
-export function findLarkConnector(): McpConnector | null {
-  return loadMcpConnectors().find((c) => isLarkConnector(c) && c.url.trim()) || null
+export function connectorAuthToken(connector: McpConnector): string {
+  if (connector.authToken.trim()) return connector.authToken.trim()
+  const header = connector.headers.find((h) => h.key.toLowerCase() === 'authorization')
+  if (!header) return ''
+  const value = header.value.trim()
+  return value.toLowerCase().startsWith('bearer ') ? value.slice(7).trim() : value
+}
+
+export function connectorLabel(connector: Pick<McpConnector, 'name' | 'code'>): string {
+  return connector.name.trim() || connector.code || '连接器'
+}
+
+export function listUserBindingConnectors(): McpConnector[] {
+  return loadMcpConnectors().filter((c) => c.userBinding && c.url.trim())
+}
+
+export function findUserBindingConnector(hint?: {
+  connectorId?: string
+  connectorCode?: string
+}): McpConnector | null {
+  const list = listUserBindingConnectors()
+  if (hint?.connectorId) {
+    const byId = list.find((c) => c.id === hint.connectorId)
+    if (byId) return byId
+  }
+  if (hint?.connectorCode) {
+    const byCode = list.find((c) => c.code === hint.connectorCode)
+    if (byCode) return byCode
+  }
+  return list.length === 1 ? list[0] : null
 }
 
 export function requireErpUserId(): string {
   const session = loadErpSession()
   if (!isErpLoggedIn(session) || !session) {
-    throw new Error('请先登录 ERP（左下角），再绑定或调用 Lark')
+    throw new Error('请先登录 ERP（左下角），再绑定或调用按用户隔离的连接器')
   }
   return String(session.identity.id)
 }
@@ -56,7 +80,7 @@ async function oauthProxy(payload: {
   action: 'status' | 'start' | 'unbind'
   userId: string
 }): Promise<ProxyOauthResponse> {
-  const res = await fetch('/kingwork-lark-oauth-proxy', {
+  const res = await fetch('/kingwork-oauth-proxy', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -68,11 +92,11 @@ async function oauthProxy(payload: {
   return data
 }
 
-export async function fetchLarkBindStatus(
+export async function fetchUserBindStatus(
   base: string,
   mcpToken: string,
   userId: string,
-): Promise<LarkBindStatus> {
+): Promise<UserBindStatus> {
   const data = await oauthProxy({
     base,
     authToken: mcpToken,
@@ -83,7 +107,7 @@ export async function fetchLarkBindStatus(
     const body = data.body as { error?: string; detail?: string } | null
     throw new Error(body?.detail || body?.error || `HTTP ${data.status}`)
   }
-  const body = (data.body || {}) as LarkBindStatus
+  const body = (data.body || {}) as UserBindStatus
   return {
     bound: Boolean(body.bound),
     expired: Boolean(body.expired),
@@ -95,14 +119,15 @@ export async function fetchLarkBindStatus(
 }
 
 /**
- * Open Lark OAuth in a popup.
- * Uses Vite oauth proxy so Authorization Bearer reaches mid-tier /oauth/start,
- * then follows Location (302) via window.open — never fetch-follow as JSON API.
+ * Open the mid-tier OAuth page in a popup.
+ * The Vite proxy attaches Bearer and returns the 302 Location (or JSON bindUrl)
+ * so the browser never follows the redirect as a JSON API.
  */
-export async function openLarkBindPopup(
+export async function openUserBindPopup(
   base: string,
   mcpToken: string,
   userId: string,
+  windowName = 'kingwork-oauth',
 ): Promise<Window | null> {
   const data = await oauthProxy({
     base,
@@ -118,13 +143,14 @@ export async function openLarkBindPopup(
       ? String((data.body as { bindUrl?: string }).bindUrl || '')
       : '')
   if (!location) {
-    throw new Error(data.error || '无法获取 Lark 授权地址（oauth/start）')
+    throw new Error(data.error || '无法获取授权地址（oauth/start）')
   }
-  const popup = window.open(location, 'kingwork-lark-oauth', 'width=720,height=720')
+  const safeName = windowName.replace(/[^a-z0-9_-]+/gi, '_').slice(0, 48) || 'kingwork-oauth'
+  const popup = window.open(location, safeName, 'width=720,height=720')
   return popup
 }
 
-export async function unbindLark(
+export async function unbindUser(
   base: string,
   mcpToken: string,
   userId: string,
@@ -142,27 +168,27 @@ export async function unbindLark(
 }
 
 /** Poll status until bound, popup closed, or timeout */
-export async function waitForLarkBind(
+export async function waitForUserBind(
   base: string,
   mcpToken: string,
   userId: string,
   opts?: { popup?: Window | null; timeoutMs?: number; intervalMs?: number },
-): Promise<LarkBindStatus> {
+): Promise<UserBindStatus> {
   const timeoutMs = opts?.timeoutMs ?? 180_000
   const intervalMs = opts?.intervalMs ?? 2000
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
     if (opts?.popup && opts.popup.closed) {
-      return fetchLarkBindStatus(base, mcpToken, userId)
+      return fetchUserBindStatus(base, mcpToken, userId)
     }
-    const status = await fetchLarkBindStatus(base, mcpToken, userId)
+    const status = await fetchUserBindStatus(base, mcpToken, userId)
     if (status.bound && !status.expired) return status
     await new Promise((r) => setTimeout(r, intervalMs))
   }
-  return fetchLarkBindStatus(base, mcpToken, userId)
+  return fetchUserBindStatus(base, mcpToken, userId)
 }
 
-export function describeLarkBindStatus(s: LarkBindStatus | null): string {
+export function describeUserBindStatus(s: UserBindStatus | null): string {
   if (!s) return '未知'
   if (s.bound && !s.expired) return '已绑定'
   if (s.bound && s.expired) return '已过期'

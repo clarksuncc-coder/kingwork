@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { LarkBindControls } from '../components/LarkBindControls'
+import { UserBindControls } from '../components/UserBindControls'
 import {
   clearMcpClientCache,
   endpointFromConnector,
@@ -12,14 +12,13 @@ import {
   createKingworkMcpTemplate,
   createLarkConnectorTemplate,
   deleteMcpConnector,
-  isLarkConnector,
   loadMcpConnectors,
   type McpConnector,
   type McpHeader,
   upsertMcpConnector,
 } from '../lib/mcpConnection'
 import { markToolsFromList } from '../lib/mcpTools'
-import { notifyLarkBindRequired } from '../lib/larkBindEvents'
+import { notifyUserBindRequired } from '../lib/userBindEvents'
 
 type Draft = McpConnector
 
@@ -122,7 +121,7 @@ export function McpSettingsPanel() {
       const listed = await mcpListTools(endpointFromConnector(draft))
       if (!listed.length) {
         throw new Error(
-          'tools/list 返回空列表。若已绑定 Lark：请确认中台 upstream（:3201）在跑且 LARK_TOOLS 非空；也可在 Network 里看 /kingwork-mcp-proxy 响应是否仍是未解析的 SSE。',
+          'tools/list 返回空列表。若该连接器按用户绑定：请先完成授权，并确认中台 upstream 在跑、工具列表非空。也可在 Network 里看 /kingwork-mcp-proxy 响应是否仍是未解析的 SSE。',
         )
       }
 
@@ -150,15 +149,19 @@ export function McpSettingsPanel() {
         text: `连接测试通过${healthy ? '（含 /health）' : '（无 /health，已用 tools/list）'}，已获取 ${marked.length} 个工具并保存。写入类工具默认关闭，可在下方白名单开启。`,
       })
     } catch (e) {
-      if (e instanceof McpClientError && e.code === 'lark_not_bound') {
-        notifyLarkBindRequired({
+      if (e instanceof McpClientError && e.code === 'user_not_bound' && editing) {
+        const label = editing.name.trim() || editing.code || '该连接器'
+        notifyUserBindRequired({
+          connectorId: editing.id,
+          connectorCode: editing.code,
+          connectorName: label,
           message: e.message,
           bindUrl: e.bindUrl,
           userId: e.userId,
         })
         setMessage({
           ok: false,
-          text: `${e.message}（可在下方「绑定 Lark」完成授权后重试测通）`,
+          text: `请先绑定「${label}」。可在下方完成授权后重试测通。`,
         })
       } else {
         setMessage({ ok: false, text: e instanceof Error ? e.message : String(e) })
@@ -209,9 +212,8 @@ export function McpSettingsPanel() {
     <div>
       <h2>连接器管理</h2>
       <p className="muted">
-        登记远程 MCP（Streamable HTTP + Bearer/Headers），测试通过后供对话调用。
-        凭证只存本机，勿提交 git。Lark 使用共享中台 URL + MCP_AUTH_TOKEN；个人 UAT 经 OAuth
-        存在中台，不写进连接器。
+        登记远程 MCP（Streamable HTTP + Bearer）。勾选「按登录用户绑定」后，全员共用 URL 与
+        Bearer，每人用 ERP 身份完成 OAuth。个人访问凭证留在中台，不要写入连接器。凭证只存本机。
       </p>
 
       {!editing ? (
@@ -280,9 +282,7 @@ export function McpSettingsPanel() {
                     </div>
                   </div>
                   <p className="muted connector-desc">{c.description || c.url}</p>
-                  {isLarkConnector(c) ? (
-                    <LarkBindControls connector={c} variant="compact" />
-                  ) : null}
+                  {c.userBinding ? <UserBindControls connector={c} variant="compact" /> : null}
                   <div className="connector-actions">
                     <button type="button" className="btn" onClick={() => openEdit(c)}>
                       编辑
@@ -403,15 +403,28 @@ export function McpSettingsPanel() {
               />
             </label>
 
-            {isLarkConnector(editing) ? (
-              <LarkBindControls connector={editing} variant="full" />
+            <label className="field checkbox-row">
+              <input
+                type="checkbox"
+                checked={editing.userBinding}
+                onChange={(e) => setEditing({ ...editing, userBinding: e.target.checked })}
+              />
+              <span>按登录用户绑定（OAuth）</span>
+            </label>
+            {editing.userBinding ? (
+              <p className="muted" style={{ marginTop: 0 }}>
+                调用自动带 X-Kingwork-User-Id。中台需提供 /oauth/status、/oauth/start、/oauth/unbind。
+                未绑定返回 HTTP 403，error 为 user_not_bound（也接受 lark_not_bound 这类 *_not_bound）。
+                钉钉、企微等按同一协议部署后，勾选此项即可，不必再改 Kingwork。
+              </p>
             ) : null}
+            {editing.userBinding ? <UserBindControls connector={editing} variant="full" /> : null}
 
             <div className="field">
               <span>Headers</span>
               <p className="muted" style={{ margin: '4px 0 8px' }}>
                 Key 填 Authorization，Value 填 Bearer &lt;Token&gt;（与上方 Token 同步）。
-                {isLarkConnector(editing)
+                {editing.userBinding
                   ? ' X-Kingwork-User-Id 由系统按当前登录用户自动注入，勿手写。'
                   : ''}
               </p>

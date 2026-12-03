@@ -222,13 +222,13 @@ a {
   background: var(--accent-soft);
 }
 
-.user-popover-lark {
+.user-bind-menu {
   padding: 4px 6px 10px;
   border-bottom: 1px solid var(--line-soft);
   margin-bottom: 6px;
 }
 
-.lark-bind-panel {
+.user-bind-panel {
   margin: 12px 0;
   padding: 14px;
   border: 1px solid var(--line);
@@ -238,7 +238,7 @@ a {
     var(--panel-raised);
 }
 
-.lark-bind-status-row {
+.user-bind-status-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -247,12 +247,12 @@ a {
   font-size: 13px;
 }
 
-.lark-bind-compact {
+.user-bind-compact {
   margin: 4px 0 10px;
   font-size: 12px;
 }
 
-.lark-bind-banner {
+.user-bind-banner {
   margin-bottom: 10px;
   padding: 12px 14px;
   border: 1px solid #bfd3ff;

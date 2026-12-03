@@ -4,16 +4,18 @@ import { isModelConfigured, runChatWithTools } from '../lib/chatCompletion'
 import { isErpLoggedIn, loadErpSession, type ErpSession } from '../lib/erpConnection'
 import { onErpSessionChanged } from '../lib/erpSessionEvents'
 import {
-  findLarkConnector,
-  getLarkMidtierBase,
-  openLarkBindPopup,
+  connectorAuthToken,
+  connectorLabel,
+  findUserBindingConnector,
+  getMidtierBase,
+  openUserBindPopup,
   requireErpUserId,
-  waitForLarkBind,
-} from '../lib/larkBinding'
+  waitForUserBind,
+} from '../lib/userBinding'
 import {
-  onLarkBindRequired,
-  type LarkBindRequiredDetail,
-} from '../lib/larkBindEvents'
+  onUserBindRequired,
+  type UserBindRequiredDetail,
+} from '../lib/userBindEvents'
 import { isMcpReady, listChatReadyConnectors } from '../lib/mcpConnection'
 import { loadModelConfig } from '../lib/modelConfig'
 
@@ -77,13 +79,13 @@ export function ChatPage() {
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [larkBindPrompt, setLarkBindPrompt] = useState<LarkBindRequiredDetail | null>(null)
-  const [larkBindBusy, setLarkBindBusy] = useState(false)
+  const [bindPrompt, setBindPrompt] = useState<UserBindRequiredDetail | null>(null)
+  const [bindBusy, setBindBusy] = useState(false)
   /** 换人后丢弃进行中请求的回调 */
   const epochRef = useRef(0)
 
   useEffect(() => {
-    return onLarkBindRequired((detail) => setLarkBindPrompt(detail))
+    return onUserBindRequired((detail) => setBindPrompt(detail))
   }, [])
 
   useEffect(() => {
@@ -107,33 +109,36 @@ export function ChatPage() {
       setErpSession(nextSession)
       setInput('')
       setError(null)
-      setLarkBindPrompt(null)
+      setBindPrompt(null)
       setSending(false)
     })
   }, [])
 
-  async function onBindLarkFromChat() {
-    setLarkBindBusy(true)
+  async function onBindFromChat() {
+    if (!bindPrompt) return
+    setBindBusy(true)
     try {
-      const connector = findLarkConnector()
-      if (!connector?.authToken.trim()) {
-        setError('未找到已配置的 Lark 连接器，请到设置 → 连接器管理添加并填写 MCP Bearer')
+      const connector = findUserBindingConnector(bindPrompt)
+      const token = connector ? connectorAuthToken(connector) : ''
+      const label = connector ? connectorLabel(connector) : bindPrompt.connectorName || '该连接器'
+      if (!connector || !token) {
+        setError(`未找到「${label}」连接器或 Bearer。请到设置 → 连接器管理填写 MCP Bearer，并勾选按登录用户绑定。`)
         return
       }
       const userId = requireErpUserId()
-      const base = getLarkMidtierBase(connector)
-      const popup = await openLarkBindPopup(base, connector.authToken, userId)
-      const status = await waitForLarkBind(base, connector.authToken, userId, { popup })
+      const base = getMidtierBase(connector)
+      const popup = await openUserBindPopup(base, token, userId, `kingwork-oauth-${connector.code}`)
+      const status = await waitForUserBind(base, token, userId, { popup })
       if (status.bound && !status.expired) {
-        setLarkBindPrompt(null)
+        setBindPrompt(null)
         setError(null)
       } else {
-        setError('Lark 仍未绑定，请完成授权后重试')
+        setError(`${label}仍未绑定，请完成授权后重试`)
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLarkBindBusy(false)
+      setBindBusy(false)
     }
   }
 
@@ -314,33 +319,29 @@ export function ChatPage() {
       )}
 
       <div className="composer-dock">
-        {larkBindPrompt ? (
-          <div className="lark-bind-banner">
+        {bindPrompt ? (
+          <div className="user-bind-banner">
             <div>
-              <strong>请先绑定 Lark</strong>
+              <strong>请先绑定{bindPrompt.connectorName || '连接器'}</strong>
               <span className="muted">
                 {' '}
-                — {larkBindPrompt.message}
-                {larkBindPrompt.userId ? `（用户 ${larkBindPrompt.userId}）` : ''}
+                — {bindPrompt.message}
+                {bindPrompt.userId ? `（用户 ${bindPrompt.userId}）` : ''}
               </span>
             </div>
             <div className="form-actions">
               <button
                 type="button"
                 className="btn primary"
-                disabled={larkBindBusy}
-                onClick={() => void onBindLarkFromChat()}
+                disabled={bindBusy}
+                onClick={() => void onBindFromChat()}
               >
-                {larkBindBusy ? '打开中…' : '绑定 Lark'}
+                {bindBusy ? '打开中…' : `绑定${bindPrompt.connectorName || ''}`}
               </button>
               <Link to="/settings" className="btn">
                 打开连接器设置
               </Link>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setLarkBindPrompt(null)}
-              >
+              <button type="button" className="btn" onClick={() => setBindPrompt(null)}>
                 关闭
               </button>
             </div>

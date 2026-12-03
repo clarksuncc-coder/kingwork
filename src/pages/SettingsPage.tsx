@@ -43,7 +43,7 @@ export function SettingsPage() {
           {section.id === 'devcfg' ? (
             <div className="devcfg-panel">
               <h2>开发配置</h2>
-              <p className="muted">模型 API、ERP 融合地址、MCP / Lark 连接器（原有能力，未改业务逻辑）。</p>
+              <p className="muted">模型 API、ERP 融合地址、MCP 连接器。</p>
               <div className="seg-tabs">
                 {(
                   [

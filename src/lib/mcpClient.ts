@@ -87,14 +87,20 @@ function parseMidtierErrorBody(body: unknown): {
   }
 }
 
+/** Mid-tier unbound: user_not_bound, or a vendor alias such as lark_not_bound. */
+export function isUserNotBoundError(code: string | undefined): boolean {
+  if (!code) return false
+  return code === 'user_not_bound' || /^[a-z0-9]+(?:_[a-z0-9]+)*_not_bound$/.test(code)
+}
+
 function throwFromHttpEnvelope(envelope: ProxyEnvelope): never {
   const status = envelope.status || 0
   const parsed = parseMidtierErrorBody(envelope.body)
 
-  if (status === 403 && parsed.error === 'lark_not_bound') {
-    throw new McpClientError('请先绑定 Lark 账号后再使用此连接器', {
+  if (status === 403 && isUserNotBoundError(parsed.error)) {
+    throw new McpClientError('请先绑定当前用户后再使用此连接器', {
       status,
-      code: 'lark_not_bound',
+      code: 'user_not_bound',
       bindUrl: parsed.bindUrl,
       userId: parsed.userId,
       body: envelope.body,

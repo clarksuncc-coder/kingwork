@@ -3,10 +3,10 @@ import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
 import { kingworkLlmProxy } from './vite-llm-proxy'
 import { kingworkMcpProxy } from './vite-mcp-proxy'
-import { kingworkLarkOauthProxy } from './vite-lark-oauth-proxy'
+import { kingworkOauthProxy } from './vite-oauth-proxy'
 
 export default defineConfig({
-  plugins: [react(), kingworkLlmProxy(), kingworkMcpProxy(), kingworkLarkOauthProxy()],
+  plugins: [react(), kingworkLlmProxy(), kingworkMcpProxy(), kingworkOauthProxy()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

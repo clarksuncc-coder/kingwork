@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { LarkBindControls } from './LarkBindControls'
+import { UserBindControls } from './UserBindControls'
 import { erpHealth, loginWithErpAccount } from '../lib/erpApi'
 import {
   clearErpSession,
@@ -11,7 +11,7 @@ import {
   type ErpSession,
 } from '../lib/erpConnection'
 import { notifyErpSessionChanged, onErpSessionChanged } from '../lib/erpSessionEvents'
-import { findLarkConnector } from '../lib/larkBinding'
+import { listUserBindingConnectors } from '../lib/userBinding'
 import { clearMcpClientCache } from '../lib/mcpClient'
 
 const DEMO_ACCOUNTS = [
@@ -42,6 +42,7 @@ export function UserLoginMenu() {
   }, [])
 
   const loggedIn = isErpLoggedIn(session)
+  const userBindingConnectors = listUserBindingConnectors()
   const userName = session?.identity.name || '点击登录'
   const userMeta = loggedIn && session
     ? `${session.identity.role} · ${session.dataScope.org_name || session.dataScope.scope_type}`
@@ -138,18 +139,13 @@ export function UserLoginMenu() {
               <button type="button" className="user-popover-item muted" disabled>
                 检查更新（占位）
               </button>
-              {(() => {
-                const lark = findLarkConnector()
-                return lark ? (
-                  <div className="user-popover-lark">
-                    <LarkBindControls connector={lark} variant="compact" />
-                  </div>
-                ) : (
-                  <div className="user-meta" style={{ padding: '4px 12px 8px' }}>
-                    Lark：未配置连接器（设置 → 开发配置 → 连接器）
-                  </div>
-                )
-              })()}
+              {userBindingConnectors.length > 0 ? (
+                <div className="user-bind-menu">
+                  {userBindingConnectors.map((connector) => (
+                    <UserBindControls key={connector.id} connector={connector} variant="compact" />
+                  ))}
+                </div>
+              ) : null}
               <button type="button" className="user-popover-item" onClick={onSwitchAccount}>
                 切换账号
               </button>

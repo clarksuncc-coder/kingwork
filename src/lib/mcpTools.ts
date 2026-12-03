@@ -10,7 +10,7 @@ import {
   mcpCallTool,
   type McpToolInfo,
 } from './mcpClient'
-import { notifyLarkBindRequired } from './larkBindEvents'
+import { notifyUserBindRequired } from './userBindEvents'
 
 export const MCP_TOOL_PREFIX = 'mcp_'
 
@@ -137,8 +137,12 @@ export async function executeMcpTool(
     }
   } catch (e) {
     if (e instanceof McpClientError) {
-      if (e.code === 'lark_not_bound') {
-        notifyLarkBindRequired({
+      if (e.code === 'user_not_bound') {
+        const label = connector.name.trim() || connector.code
+        notifyUserBindRequired({
+          connectorId: connector.id,
+          connectorCode: connector.code,
+          connectorName: label,
           message: e.message,
           bindUrl: e.bindUrl,
           userId: e.userId,
@@ -146,8 +150,8 @@ export async function executeMcpTool(
         return {
           ok: false,
           content: JSON.stringify({
-            error: 'lark_not_bound',
-            message: '请先绑定 Lark 后再调用此工具。可在设置 → 连接器管理，或用户菜单中绑定。',
+            error: 'user_not_bound',
+            message: `请先绑定「${label}」后再调用此工具。可在设置 → 连接器管理，或用户菜单中绑定。`,
             bindUrl: e.bindUrl,
             userId: e.userId,
           }),
@@ -193,7 +197,7 @@ export function buildMcpSystemHint(connectors: McpConnector[]): string {
   return `
 你还可以调用远程 MCP 连接器工具（名称以 mcp_<编码>_ 开头）：
 ${lines.join('\n')}
-用户提到对应系统（如 ping MCP、Lark/飞书文档/消息）时，请调用相关工具后再回答。`
+用户提到某个已连接系统时，请调用对应工具后再回答。若工具返回未绑定，请告知用户先完成该连接器的用户绑定。`
 }
 
 export function markToolsFromList(tools: McpToolInfo[]): {

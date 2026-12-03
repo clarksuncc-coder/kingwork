@@ -1,8 +1,10 @@
 import type { Connect, Plugin } from 'vite'
 
 /**
- * Dev proxy for kingwork-lark-mcp OAuth APIs (CORS + Bearer).
- * Browser → POST /kingwork-lark-oauth-proxy → mid-tier /oauth/*
+ * Dev proxy for mid-tier per-user OAuth (CORS + Bearer).
+ * Any connector with userBinding uses the same paths.
+ * Browser → POST /kingwork-oauth-proxy → mid-tier /oauth/*
+ * /kingwork-lark-oauth-proxy remains as an alias.
  *
  * Actions:
  * - status → GET  {base}/oauth/status?user_id=
@@ -37,13 +39,17 @@ function normalizeBase(base: string): string {
   return base.trim().replace(/\/$/, '')
 }
 
-export function kingworkLarkOauthProxy(): Plugin {
+function isOauthProxyPath(url: string): boolean {
+  return url.startsWith('/kingwork-oauth-proxy') || url.startsWith('/kingwork-lark-oauth-proxy')
+}
+
+export function kingworkOauthProxy(): Plugin {
   return {
-    name: 'kingwork-lark-oauth-proxy',
+    name: 'kingwork-oauth-proxy',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const url = req.url || ''
-        if (!url.startsWith('/kingwork-lark-oauth-proxy')) {
+        if (!isOauthProxyPath(url)) {
           next()
           return
         }
@@ -134,9 +140,7 @@ export function kingworkLarkOauthProxy(): Plugin {
           })
 
           const location =
-            upstream.headers.get('location') ||
-            upstream.headers.get('Location') ||
-            undefined
+            upstream.headers.get('location') || upstream.headers.get('Location') || undefined
 
           // Some servers return 200 + JSON { bindUrl } instead of 302
           let bodyParsed: unknown = null
@@ -150,9 +154,7 @@ export function kingworkLarkOauthProxy(): Plugin {
           }
 
           const bindUrlFromBody =
-            bodyParsed &&
-            typeof bodyParsed === 'object' &&
-            'bindUrl' in (bodyParsed as object)
+            bodyParsed && typeof bodyParsed === 'object' && 'bindUrl' in (bodyParsed as object)
               ? String((bodyParsed as { bindUrl?: string }).bindUrl || '')
               : ''
 
@@ -181,7 +183,7 @@ export function kingworkLarkOauthProxy(): Plugin {
           })
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e)
-          sendJson(res, 502, { error: `Lark OAuth 代理失败：${message}` })
+          sendJson(res, 502, { error: `OAuth 代理失败：${message}` })
         }
       })
     },
